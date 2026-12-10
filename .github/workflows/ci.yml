@@ -39,7 +39,7 @@ jobs:
           pip install bandit
           bandit -r src serving pipelines -ll
       - name: Trivy (dependency vulnerabilities and secrets)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scanners: vuln,secret
@@ -47,7 +47,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
       - name: Trivy (Terraform and Dockerfile misconfiguration)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           severity: CRITICAL,HIGH
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f ${{ matrix.image.dockerfile }} -t readmission-${{ matrix.image.name }}:ci .
       - name: Trivy image scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: readmission-${{ matrix.image.name }}:ci
           severity: CRITICAL,HIGH
