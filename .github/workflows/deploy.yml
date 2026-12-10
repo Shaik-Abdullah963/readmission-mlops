@@ -1,0 +1,73 @@
+name: Deploy
+
+# Requires repository variables (Settings -> Variables): AWS_ROLE_ARN, AWS_REGION, TF_STATE_BUCKET
+# (outputs of infra/bootstrap). Authenticates to AWS with GitHub OIDC; no stored AWS keys.
+on:
+  workflow_dispatch:
+    inputs:
+      run_pipeline:
+        description: "Start a training pipeline execution after deploying"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ vars.AWS_REGION }}"
+
+      - name: Create container registries
+        working-directory: infra/terraform
+        run: terraform apply -input=false -auto-approve -target='aws_ecr_repository.repo' -var="region=${{ vars.AWS_REGION }}" -var="image_tag=${GITHUB_SHA::7}"
+
+      - name: Build and push images (tagged with the commit SHA)
+        run: |
+          set -euo pipefail
+          TAG=${GITHUB_SHA::7}
+          PIPE=$(terraform -chdir=infra/terraform output -raw pipeline_repository_url)
+          API=$(terraform -chdir=infra/terraform output -raw api_repository_url)
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${API%%/*}"
+          for pair in "pipelines/Dockerfile $PIPE" "serving/Dockerfile $API"; do
+            set -- $pair
+            if aws ecr describe-images --repository-name "${2##*/}" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+              echo "$2:$TAG already exists"; continue
+            fi
+            docker build -f "$1" -t "$2:$TAG" .
+            docker push "$2:$TAG"
+          done
+
+      - name: Terraform plan
+        working-directory: infra/terraform
+        run: terraform plan -input=false -out=tfplan -var="region=${{ vars.AWS_REGION }}" -var="image_tag=${GITHUB_SHA::7}"
+      - name: Terraform apply
+        working-directory: infra/terraform
+        run: terraform apply -input=false tfplan
+
+      - name: Start training pipeline
+        if: ${{ inputs.run_pipeline }}
+        run: |
+          ARN=$(terraform -chdir=infra/terraform output -raw state_machine_arn)
+          aws stepfunctions start-execution --state-machine-arn "$ARN" --name "run-$(date -u +%Y%m%d-%H%M%S)"

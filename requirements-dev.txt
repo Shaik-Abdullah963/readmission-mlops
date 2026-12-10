@@ -1,0 +1,5 @@
+-r requirements-serving.txt
+pyarrow>=16
+pytest>=8
+httpx>=0.27
+bandit>=1.7

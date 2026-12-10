@@ -1,0 +1,22 @@
+# Accepted findings for this demo project. Each is a cost/complexity trade-off, documented in README "Security notes".
+# IDs are listed in both the old (AVD-) and new Trivy formats.
+
+# Pipeline image runs as root: SageMaker and the KFP launcher mount writable /opt/ml and /minio volumes.
+# (The internet-facing API image runs as a non-root user.)
+AVD-DS-0002
+DS-0002
+# Fargate task has a public IP instead of ALB + NAT gateway; ingress limited by var.api_allowed_cidr.
+AVD-AWS-0104
+AWS-0104
+AVD-AWS-0107
+AWS-0107
+# SSE-S3 / AWS-managed keys instead of customer-managed KMS keys (~$1/month per key).
+AVD-AWS-0132
+AWS-0132
+AVD-AWS-0015
+AWS-0015
+AVD-AWS-0136
+AWS-0136
+# S3 server access logging replaced by the CloudTrail data-event trail on model artifacts.
+AVD-AWS-0089
+AWS-0089

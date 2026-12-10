@@ -1,0 +1,12 @@
+.venv/
+data/
+artifacts/
+__pycache__/
+.pytest_cache/
+*.pyc
+.terraform/
+*.tfstate*
+.terraform.lock.hcl
+local_outputs/
+pipelines/kubeflow/*.yaml
+.DS_Store

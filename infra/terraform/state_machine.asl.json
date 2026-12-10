@@ -1,0 +1,187 @@
+{
+  "Comment": "Readmission MLOps pipeline: prepare -> train -> evaluate -> quality gate -> register -> promote -> deploy",
+  "StartAt": "PrepareData",
+  "States": {
+    "PrepareData": {
+      "Type": "Task",
+      "Comment": "SageMaker Processing job: download public UCI data, clean, patient-grouped split",
+      "Resource": "arn:aws:states:::sagemaker:createProcessingJob.sync",
+      "Parameters": {
+        "ProcessingJobName.$": "States.Format('rdm-prep-{}', $$.Execution.Name)",
+        "RoleArn": "${sagemaker_role_arn}",
+        "AppSpecification": {
+          "ImageUri": "${pipeline_image}",
+          "ContainerEntrypoint": ["python", "-m", "readmission.prepare"],
+          "ContainerArguments": ["--input", "${data_url}", "--output", "/opt/ml/processing/output"]
+        },
+        "ProcessingResources": {
+          "ClusterConfig": { "InstanceCount": 1, "InstanceType": "${instance_type}", "VolumeSizeInGB": 10 }
+        },
+        "ProcessingOutputConfig": {
+          "Outputs": [{
+            "OutputName": "processed",
+            "S3Output": {
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/processed', $$.Execution.Name)",
+              "LocalPath": "/opt/ml/processing/output",
+              "S3UploadMode": "EndOfJob"
+            }
+          }]
+        },
+        "StoppingCondition": { "MaxRuntimeInSeconds": 1800 },
+        "Tags": [{ "Key": "project", "Value": "readmission-mlops" }]
+      },
+      "ResultPath": null,
+      "Next": "TrainModel"
+    },
+    "TrainModel": {
+      "Type": "Task",
+      "Comment": "SageMaker Training job: logistic regression vs. gradient boosting, best by validation ROC AUC",
+      "Resource": "arn:aws:states:::sagemaker:createTrainingJob.sync",
+      "Parameters": {
+        "TrainingJobName.$": "States.Format('rdm-train-{}', $$.Execution.Name)",
+        "RoleArn": "${sagemaker_role_arn}",
+        "AlgorithmSpecification": {
+          "TrainingImage": "${pipeline_image}",
+          "TrainingInputMode": "File",
+          "MetricDefinitions": [
+            { "Name": "validation:roc_auc", "Regex": "validation:roc_auc=([0-9\\.]+)" },
+            { "Name": "validation:pr_auc", "Regex": "validation:pr_auc=([0-9\\.]+)" }
+          ]
+        },
+        "Environment": { "MODEL_VERSION.$": "$$.Execution.Name" },
+        "InputDataConfig": [
+          {
+            "ChannelName": "train",
+            "ContentType": "text/csv",
+            "DataSource": { "S3DataSource": {
+              "S3DataType": "S3Prefix", "S3DataDistributionType": "FullyReplicated",
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/processed/train', $$.Execution.Name)" } }
+          },
+          {
+            "ChannelName": "validation",
+            "ContentType": "text/csv",
+            "DataSource": { "S3DataSource": {
+              "S3DataType": "S3Prefix", "S3DataDistributionType": "FullyReplicated",
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/processed/validation', $$.Execution.Name)" } }
+          }
+        ],
+        "OutputDataConfig": { "S3OutputPath": "s3://${bucket}/models/training" },
+        "ResourceConfig": { "InstanceCount": 1, "InstanceType": "${instance_type}", "VolumeSizeInGB": 10 },
+        "StoppingCondition": { "MaxRuntimeInSeconds": 3600 },
+        "Tags": [{ "Key": "project", "Value": "readmission-mlops" }]
+      },
+      "ResultSelector": { "ModelArtifacts.$": "$.ModelArtifacts.S3ModelArtifacts" },
+      "ResultPath": "$.train",
+      "Next": "EvaluateModel"
+    },
+    "EvaluateModel": {
+      "Type": "Task",
+      "Comment": "SageMaker Processing job: score the held-out test split and apply the ROC AUC gate",
+      "Resource": "arn:aws:states:::sagemaker:createProcessingJob.sync",
+      "Parameters": {
+        "ProcessingJobName.$": "States.Format('rdm-eval-{}', $$.Execution.Name)",
+        "RoleArn": "${sagemaker_role_arn}",
+        "AppSpecification": {
+          "ImageUri": "${pipeline_image}",
+          "ContainerEntrypoint": ["python", "-m", "readmission.evaluate"],
+          "ContainerArguments": ["--model-dir", "/opt/ml/processing/model", "--test", "/opt/ml/processing/test",
+                                 "--output", "/opt/ml/processing/evaluation", "--min-auc", "${min_auc}"]
+        },
+        "ProcessingInputs": [
+          { "InputName": "model", "S3Input": {
+              "S3Uri.$": "$.train.ModelArtifacts", "LocalPath": "/opt/ml/processing/model",
+              "S3DataType": "S3Prefix", "S3InputMode": "File" } },
+          { "InputName": "test", "S3Input": {
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/processed/test', $$.Execution.Name)",
+              "LocalPath": "/opt/ml/processing/test", "S3DataType": "S3Prefix", "S3InputMode": "File" } }
+        ],
+        "ProcessingResources": {
+          "ClusterConfig": { "InstanceCount": 1, "InstanceType": "${instance_type}", "VolumeSizeInGB": 10 }
+        },
+        "ProcessingOutputConfig": {
+          "Outputs": [{
+            "OutputName": "evaluation",
+            "S3Output": {
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/evaluation', $$.Execution.Name)",
+              "LocalPath": "/opt/ml/processing/evaluation",
+              "S3UploadMode": "EndOfJob"
+            }
+          }]
+        },
+        "StoppingCondition": { "MaxRuntimeInSeconds": 1800 },
+        "Tags": [{ "Key": "project", "Value": "readmission-mlops" }]
+      },
+      "ResultPath": null,
+      "Next": "ReadEvaluation"
+    },
+    "ReadEvaluation": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:s3:getObject",
+      "Parameters": {
+        "Bucket": "${bucket}",
+        "Key.$": "States.Format('runs/{}/evaluation/evaluation.json', $$.Execution.Name)"
+      },
+      "ResultSelector": { "report.$": "States.StringToJson($.Body)" },
+      "ResultPath": "$.evaluation",
+      "Next": "QualityGate"
+    },
+    "QualityGate": {
+      "Type": "Choice",
+      "Choices": [{ "Variable": "$.evaluation.report.passed", "BooleanEquals": true, "Next": "RegisterModel" }],
+      "Default": "GateFailed"
+    },
+    "GateFailed": {
+      "Type": "Fail",
+      "Error": "QualityGateFailed",
+      "Cause": "Test ROC AUC below the minimum; model was not registered or deployed."
+    },
+    "RegisterModel": {
+      "Type": "Task",
+      "Comment": "Version the model in the SageMaker Model Registry with its test metrics",
+      "Resource": "arn:aws:states:::aws-sdk:sagemaker:createModelPackage",
+      "Parameters": {
+        "ModelPackageGroupName": "${model_package_group}",
+        "ModelPackageDescription.$": "States.Format('Run {}: test ROC AUC {}, PR AUC {}', $$.Execution.Name, $.evaluation.report.test_roc_auc, $.evaluation.report.test_pr_auc)",
+        "ModelApprovalStatus": "Approved",
+        "InferenceSpecification": {
+          "Containers": [{ "Image": "${api_image}", "ModelDataUrl.$": "$.train.ModelArtifacts" }],
+          "SupportedContentTypes": ["application/json"],
+          "SupportedResponseMIMETypes": ["application/json"]
+        },
+        "CustomerMetadataProperties": {
+          "execution.$": "$$.Execution.Name",
+          "test_roc_auc.$": "States.Format('{}', $.evaluation.report.test_roc_auc)",
+          "test_pr_auc.$": "States.Format('{}', $.evaluation.report.test_pr_auc)"
+        }
+      },
+      "ResultSelector": { "ModelPackageArn.$": "$.ModelPackageArn" },
+      "ResultPath": "$.registered",
+      "Next": "PromoteModel"
+    },
+    "PromoteModel": {
+      "Type": "Task",
+      "Comment": "Copy the approved artifact to the fixed location the ECS service loads from",
+      "Resource": "arn:aws:states:::aws-sdk:s3:copyObject",
+      "Parameters": {
+        "Bucket": "${bucket}",
+        "Key": "models/approved/model.tar.gz",
+        "CopySource.$": "States.Format('${bucket}/models/training/rdm-train-{}/output/model.tar.gz', $$.Execution.Name)"
+      },
+      "ResultPath": null,
+      "Next": "DeployToECS"
+    },
+    "DeployToECS": {
+      "Type": "Task",
+      "Comment": "Roll the Fargate service so new tasks load the newly approved model",
+      "Resource": "arn:aws:states:::aws-sdk:ecs:updateService",
+      "Parameters": {
+        "Cluster": "${ecs_cluster}",
+        "Service": "${ecs_service}",
+        "DesiredCount": 1,
+        "ForceNewDeployment": true
+      },
+      "ResultPath": null,
+      "End": true
+    }
+  }
+}

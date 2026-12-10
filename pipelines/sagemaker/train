@@ -1,0 +1,8 @@
+#!/bin/sh
+# SageMaker runs custom training images as `docker run <image> train`. This maps SageMaker's fixed paths
+# (/opt/ml/input/data/<channel>, /opt/ml/model) onto the training script.
+set -eu
+exec python -m readmission.train \
+  --train /opt/ml/input/data/train \
+  --validation /opt/ml/input/data/validation \
+  --model-dir /opt/ml/model "$@"
