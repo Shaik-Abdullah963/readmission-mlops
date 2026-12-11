@@ -1,4 +1,5 @@
 PY ?= .venv/bin/python
+REGION ?= us-east-2
 TF  = terraform -chdir=infra/terraform
 # Images are tagged with the git commit (ECR tags are immutable). Commit before `make deploy`.
 TAG ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null)
@@ -39,7 +40,7 @@ bootstrap:        ## one time: state bucket + GitHub OIDC role (GITHUB_REPO=owne
 deploy:           ## TF_STATE_BUCKET=<from make bootstrap>: registries -> push images -> full apply
 	@test -n "$(TF_STATE_BUCKET)" || (echo "set TF_STATE_BUCKET" && exit 1)
 	@git diff --quiet HEAD || (echo "commit your changes first: images are tagged with the commit SHA" && exit 1)
-	$(TF) init -input=false -backend-config="bucket=$(TF_STATE_BUCKET)" -backend-config="region=us-east-1"
+	$(TF) init -input=false -backend-config="bucket=$(TF_STATE_BUCKET)" -backend-config="region=$(REGION)"
 	$(TF) apply -auto-approve -target=aws_ecr_repository.repo -var image_tag=$(TAG)
 	$(MAKE) push
 	$(TF) apply -var image_tag=$(TAG)

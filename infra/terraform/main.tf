@@ -4,7 +4,7 @@ terraform {
     aws = { source = "hashicorp/aws", version = "~> 6.0" }
   }
   # Remote state in S3 with native locking. Bucket comes from infra/bootstrap:
-  #   terraform init -backend-config="bucket=<state bucket>" -backend-config="region=us-east-1"
+  #   terraform init -backend-config="bucket=<state bucket>" -backend-config="region=us-east-2"
   backend "s3" {
     key          = "readmission-mlops/terraform.tfstate"
     use_lockfile = true

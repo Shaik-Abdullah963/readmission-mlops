@@ -82,16 +82,17 @@ resource "aws_sfn_state_machine" "pipeline" {
   name     = "${local.name}-pipeline"
   role_arn = aws_iam_role.sfn.arn
   definition = templatefile("${path.module}/state_machine.asl.json", {
-    sagemaker_role_arn  = aws_iam_role.sagemaker.arn
-    pipeline_image      = local.pipeline_image
-    api_image           = local.api_image
-    bucket              = aws_s3_bucket.artifacts.id
-    data_url            = var.data_url
-    instance_type       = var.instance_type
-    min_auc             = tostring(var.min_auc)
-    model_package_group = aws_sagemaker_model_package_group.readmission.model_package_group_name
-    ecs_cluster         = aws_ecs_cluster.main.name
-    ecs_service         = aws_ecs_service.api.name
+    sagemaker_role_arn       = aws_iam_role.sagemaker.arn
+    pipeline_image           = local.pipeline_image
+    api_image                = local.api_image
+    bucket                   = aws_s3_bucket.artifacts.id
+    data_url                 = var.data_url
+    processing_instance_type = var.processing_instance_type
+    training_instance_type   = var.training_instance_type
+    min_auc                  = tostring(var.min_auc)
+    model_package_group      = aws_sagemaker_model_package_group.readmission.model_package_group_name
+    ecs_cluster              = aws_ecs_cluster.main.name
+    ecs_service              = aws_ecs_service.api.name
   })
   logging_configuration {
     log_destination        = "${aws_cloudwatch_log_group.sfn.arn}:*"

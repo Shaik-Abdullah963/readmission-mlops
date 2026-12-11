@@ -1,10 +1,17 @@
 variable "region" {
-  type    = string
-  default = "us-east-1"
+  description = "Deployment region (new AWS accounts may be limited to a single home region)"
+  type        = string
+  default     = "us-east-2"
 }
 
-variable "instance_type" {
-  description = "SageMaker Processing / Training instance type"
+variable "processing_instance_type" {
+  description = "SageMaker Processing instance type (prepare + evaluate)"
+  type        = string
+  default     = "ml.t3.large"
+}
+
+variable "training_instance_type" {
+  description = "SageMaker Training instance type"
   type        = string
   default     = "ml.m5.large"
 }
