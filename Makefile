@@ -50,7 +50,7 @@ push:             ## build and push both images to ECR, tagged with the commit S
 	aws ecr get-login-password | docker login --username AWS --password-stdin $${API%%/*} && \
 	for pair in "pipelines/Dockerfile $$PIPE" "serving/Dockerfile $$API"; do set -- $$pair; \
 	  aws ecr describe-images --repository-name $${2##*/} --image-ids imageTag=$(TAG) >/dev/null 2>&1 && { echo "$$2:$(TAG) exists"; continue; }; \
-	  docker build --platform linux/amd64 -f $$1 -t $$2:$(TAG) . && docker push $$2:$(TAG) || exit 1; done
+	  docker build --platform linux/amd64 --provenance=false -f $$1 -t $$2:$(TAG) . && docker push $$2:$(TAG) || exit 1; done
 
 aws-run:  ; scripts/aws_run_pipeline.sh
 smoke:    ; scripts/aws_smoke_test.sh

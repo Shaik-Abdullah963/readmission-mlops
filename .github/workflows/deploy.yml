@@ -55,7 +55,7 @@ jobs:
             if aws ecr describe-images --repository-name "${2##*/}" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
               echo "$2:$TAG already exists"; continue
             fi
-            docker build -f "$1" -t "$2:$TAG" .
+            docker build --provenance=false -f "$1" -t "$2:$TAG" .
             docker push "$2:$TAG"
           done
 
