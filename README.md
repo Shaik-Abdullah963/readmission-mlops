@@ -31,8 +31,8 @@ GitHub Actions ──OIDC──► Terraform apply ──► ECR (immutable, sca
 
 ## Results
 
-Results from the local and Kubeflow runs. Both give identical numbers, because the patient-grouped split is
-seeded.
+Results from the local, Kubeflow and AWS runs. All three give the same numbers, because the patient-grouped split
+is seeded.
 
 | | Rows | Positive rate |
 |---|---|---|
@@ -49,6 +49,28 @@ seeded.
 
 30-day readmission is hard to predict from administrative encounter data alone, so the result is modest. The
 gradient-boosting model beats the logistic-regression baseline, and the quality gate is set at 0.65.
+
+## AWS run
+
+The full pipeline ran on AWS (us-east-2) on December 11, 2026, in 7 min 44 s, from commit `e09a042`. The stack was
+torn down afterwards to stop costs, and `make deploy` recreates it.
+
+![Step Functions execution with every step succeeded](docs/aws-run/screenshots/1-step-functions.png)
+
+| Step | Result |
+|---|---|
+| Prepare, train, evaluate | 3 SageMaker Processing jobs on `ml.t3.large`, all completed |
+| Quality gate | Test ROC AUC 0.680 ≥ 0.65: passed |
+| Model Registry | Version 1, approved |
+| ECS Fargate | 1/1 tasks running; `/health` and `/predict` smoke test passed |
+
+<details><summary>SageMaker and ECS screenshots</summary>
+
+![SageMaker Processing jobs completed](docs/aws-run/screenshots/2-sagemaker-jobs.png)
+![ECS service running one Fargate task](docs/aws-run/screenshots/3-ecs-service.png)
+</details>
+
+Run records (step timings, job details, evaluation report, training log) are in [`docs/aws-run/`](docs/aws-run/).
 
 ## Design decisions
 

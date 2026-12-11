@@ -1,0 +1,9 @@
+{
+  "test_rows": 14859,
+  "test_roc_auc": 0.6798,
+  "test_pr_auc": 0.2365,
+  "test_brier": 0.2164,
+  "positive_rate": 0.1131,
+  "min_auc_gate": 0.65,
+  "passed": true
+}

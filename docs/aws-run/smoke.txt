@@ -1,0 +1,3 @@
+API: http://<task-ip>:8080
+{"status":"ok","model":"hist_gradient_boosting","model_version":"run-20261211-155510"}
+{"model_version":"run-20261211-155510","predictions":[0.156,0.4056],"latency_ms":31.17}

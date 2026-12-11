@@ -1,0 +1,21 @@
+2026-12-11T15:59:25 [logistic_regression] validation:roc_auc=0.6684 validation:pr_auc=0.2223
+2026-12-11T15:59:40 [hist_gradient_boosting] validation:roc_auc=0.6703 validation:pr_auc=0.2301
+2026-12-11T15:59:40 {
+  "selected_model": "hist_gradient_boosting",
+  "model_version": "run-20261211-155510",
+  "candidates": {
+    "logistic_regression": {
+      "val_roc_auc": 0.6684,
+      "val_pr_auc": 0.2223,
+      "fit_seconds": 2.9
+    },
+    "hist_gradient_boosting": {
+      "val_roc_auc": 0.6703,
+      "val_pr_auc": 0.2301,
+      "fit_seconds": 15.3
+    }
+  },
+  "train_rows": 69613,
+  "validation_rows": 14868,
+  "train_positive_rate": 0.1137
+2026-12-11T15:59:40 }
