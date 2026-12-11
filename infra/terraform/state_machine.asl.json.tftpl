@@ -33,6 +33,7 @@
       "ResultPath": null,
       "Next": "TrainModel"
     },
+%{ if training_job_type == "training" ~}
     "TrainModel": {
       "Type": "Task",
       "Comment": "SageMaker Training job: logistic regression vs. gradient boosting, best by validation ROC AUC",
@@ -74,6 +75,52 @@
       "ResultPath": "$.train",
       "Next": "EvaluateModel"
     },
+%{ else ~}
+    "TrainModel": {
+      "Type": "Task",
+      "Comment": "SageMaker Processing job: logistic regression vs. gradient boosting, best by validation ROC AUC",
+      "Resource": "arn:aws:states:::sagemaker:createProcessingJob.sync",
+      "Parameters": {
+        "ProcessingJobName.$": "States.Format('rdm-train-{}', $$.Execution.Name)",
+        "RoleArn": "${sagemaker_role_arn}",
+        "AppSpecification": {
+          "ImageUri": "${pipeline_image}",
+          "ContainerEntrypoint": ["python", "-m", "readmission.train"],
+          "ContainerArguments": ["--train", "/opt/ml/processing/train", "--validation", "/opt/ml/processing/validation",
+                                 "--model-dir", "/tmp/model", "--package-dir", "/opt/ml/processing/model"]
+        },
+        "Environment": { "MODEL_VERSION.$": "$$.Execution.Name" },
+        "ProcessingInputs": [
+          { "InputName": "train", "S3Input": {
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/processed/train', $$.Execution.Name)",
+              "LocalPath": "/opt/ml/processing/train", "S3DataType": "S3Prefix", "S3InputMode": "File" } },
+          { "InputName": "validation", "S3Input": {
+              "S3Uri.$": "States.Format('s3://${bucket}/runs/{}/processed/validation', $$.Execution.Name)",
+              "LocalPath": "/opt/ml/processing/validation", "S3DataType": "S3Prefix", "S3InputMode": "File" } }
+        ],
+        "ProcessingResources": {
+          "ClusterConfig": { "InstanceCount": 1, "InstanceType": "${processing_instance_type}", "VolumeSizeInGB": 10 }
+        },
+        "ProcessingOutputConfig": {
+          "Outputs": [{
+            "OutputName": "model",
+            "S3Output": {
+              "S3Uri.$": "States.Format('s3://${bucket}/models/training/rdm-train-{}/output', $$.Execution.Name)",
+              "LocalPath": "/opt/ml/processing/model",
+              "S3UploadMode": "EndOfJob"
+            }
+          }]
+        },
+        "StoppingCondition": { "MaxRuntimeInSeconds": 3600 },
+        "Tags": [{ "Key": "project", "Value": "readmission-mlops" }]
+      },
+      "ResultSelector": {
+        "ModelArtifacts.$": "States.Format('s3://${bucket}/models/training/rdm-train-{}/output/model.tar.gz', $$.Execution.Name)"
+      },
+      "ResultPath": "$.train",
+      "Next": "EvaluateModel"
+    },
+%{ endif ~}
     "EvaluateModel": {
       "Type": "Task",
       "Comment": "SageMaker Processing job: score the held-out test split and apply the ROC AUC gate",

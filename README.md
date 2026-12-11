@@ -5,7 +5,7 @@ runs in three places:
 
 | Where | Orchestration | Training / evaluation | Registry | Serving |
 |---|---|---|---|---|
-| **AWS** | AWS Step Functions | SageMaker Processing + Training jobs | SageMaker Model Registry | FastAPI on Amazon ECS Fargate |
+| **AWS** | AWS Step Functions | SageMaker Processing jobs (Training job optional) | SageMaker Model Registry | FastAPI on Amazon ECS Fargate |
 | **Kubernetes (local)** | Kubeflow Pipelines v2 on `kind` | Containerized KFP steps | Versioned registry artifact | — |
 | **Laptop** | `make` | Python modules | — | FastAPI in Docker |
 
@@ -23,7 +23,7 @@ GitHub Actions ──OIDC──► Terraform apply ──► ECR (immutable, sca
          Step Functions state machine (readmission-pipeline)
   ┌───────────────┐   ┌──────────────┐   ┌───────────────┐   ┌─────────────┐   ┌────────────┐   ┌─────────┐   ┌──────────────┐
   │ PrepareData   │──►│ TrainModel   │──►│ EvaluateModel │──►│ QualityGate │──►│ Register   │──►│ Promote │──►│ DeployToECS  │
-  │ SM Processing │   │ SM Training  │   │ SM Processing │   │ AUC ≥ 0.65? │   │ SM Model   │   │ S3 copy │   │ Fargate roll │
+  │ SM Processing │   │ SM Processing│   │ SM Processing │   │ AUC ≥ 0.65? │   │ SM Model   │   │ S3 copy │   │ Fargate roll │
   └───────────────┘   └──────────────┘   └───────────────┘   └──────┬──────┘   │ Registry   │   └─────────┘   └──────────────┘
                                                                     └─ no ──► Fail (alarm)
   CloudWatch: SageMaker metrics · API p95 latency alarm · pipeline-failure alarm      CloudTrail: API calls + model-artifact access
@@ -58,6 +58,9 @@ gradient-boosting model beats the logistic-regression baseline, and the quality 
   readmitted, so they are dropped.
 - **One feature module** (`src/readmission/features.py`) is shared by training, evaluation and the API. This
   keeps training and serving consistent.
+- **Configurable training backend.** New AWS accounts start with a SageMaker Training quota of 0, so the
+  training step runs as a Processing job by default. With the quota in place, `training_job_type = "training"`
+  switches it to a SageMaker Training job. Both write the model to the same S3 path, so later steps don't change.
 - **Quality gate before registration.** Step Functions reads `evaluation.json` and only registers and deploys
   a model whose test AUC clears the threshold.
 - **Immutable, commit-tagged images.** Every deployed API or pipeline version traces back to a git SHA.

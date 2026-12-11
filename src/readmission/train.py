@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import tarfile
 import time
 from pathlib import Path
 
@@ -72,6 +73,9 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--processed", default=None,
                    help="directory with train/ and validation/ subfolders (overrides --train/--validation)")
+    p.add_argument("--package-dir", default=None,
+                   help="also write model.tar.gz here (SageMaker Training packages the model itself; "
+                        "a Processing job does not)")
     a = p.parse_args(argv)
     if a.processed:
         a.train, a.validation = f"{a.processed}/train", f"{a.processed}/validation"
@@ -107,6 +111,12 @@ def main(argv=None):
         "train_positive_rate": round(float(ytr.mean()), 4),
     }
     (out / "metadata.json").write_text(json.dumps(meta, indent=2))
+    if a.package_dir:
+        package_dir = Path(a.package_dir)
+        package_dir.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(package_dir / "model.tar.gz", "w:gz") as t:
+            for name in ("model.joblib", "metadata.json"):
+                t.add(out / name, arcname=name)
     print(json.dumps(meta, indent=2))
 
 
